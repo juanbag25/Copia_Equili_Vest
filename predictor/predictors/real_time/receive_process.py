@@ -3,10 +3,41 @@ import socket
 
 
 def save_to_csv(filename, data):
-    global data_count
-    pitch, roll, yaw, gyroy, gyrox, gyroz, index = data.split("\t")
+    # expect message with 11 tab-separated fields according to getMessageAndFall:
+    # pitch, roll, yaw, gyroX, gyroY, gyroZ, accz, accx, accy, secayo, messageIndex
+    parts = data.strip().split("\t")
+    if len(parts) < 11:
+        # not enough fields, ignore or log
+        print(f"receive_process.save_to_csv: expected 11 fields, got {len(parts)}: {data}")
+        return
 
-    fieldnames = ["pitch", "roll", "yaw", "gyrox", "gyroy", "gyroz"]
+    (
+        pitch,
+        roll,
+        yaw,
+        gyrox,
+        gyroy,
+        gyroz,
+        accz,
+        accx,
+        accy,
+        secayo,
+        messageIndex,
+    ) = parts[:11]
+
+    fieldnames = [
+        "pitch",
+        "roll",
+        "yaw",
+        "gyrox",
+        "gyroy",
+        "gyroz",
+        "accz",
+        "accx",
+        "accy",
+        "secayo",
+        "messageIndex",
+    ]
 
     with open(filename, "a", newline="") as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
@@ -22,6 +53,11 @@ def save_to_csv(filename, data):
                 "gyrox": gyrox,
                 "gyroy": gyroy,
                 "gyroz": gyroz,
+                "accz": accz,
+                "accx": accx,
+                "accy": accy,
+                "secayo": secayo,
+                "messageIndex": messageIndex,
             }
         )
 

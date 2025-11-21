@@ -41,3 +41,15 @@ float MPU6050Handler::getGyroY() {
 float MPU6050Handler::getGyroZ() {
   return mpu.getGyroZ();
 }
+
+float MPU6050Handler::getAccX(){
+  return mpu.getAccX();
+}
+
+float MPU6050Handler::getAccY(){
+  return mpu.getAccY();
+}
+
+float MPU6050Handler::getAccZ(){
+  return mpu.getAccZ();
+}

@@ -2,9 +2,12 @@ import argparse
 import json
 import os
 import socket
+import csv
 from collections import deque
+from datetime import datetime
 
 import matplotlib.pyplot as plt
+import tkinter as tk
 import numpy as np
 from scipy.stats import linregress
 from sklearn.metrics import mean_squared_error
@@ -102,20 +105,34 @@ def main():
     parser = argparse.ArgumentParser(
         description="Server for real-time predictor for time series data."
     )
-    parser.add_argument( ##esta linea es para que el usuario ingrese el archivo de configuracion. suma un argumento a lo que el usuario debe indicar al ejecutar el código
+    # allow either an explicit --config_file or a positional fallback
+    parser.add_argument(
         "--config_file",
+        "-c",
+        dest="config_file",
         type=str,
-        required=True,
+        required=False,
         help="Path to the JSON configuration file.",
+    )
+    parser.add_argument(
+        "pos_config_file",
+        nargs="?",
+        help="Optional positional config file path (fallback if --config_file is not provided).",
     )
 
     args = parser.parse_args() ## Esta linea es para leer los argumentos que el usuario ingresa al ejecutar el código.
-    if not os.path.isfile(args.config_file):
-        raise FileNotFoundError(f"Config file not found: {args.config_file}")
+    # prefer the explicit flag, otherwise use the positional argument
+    config_path = args.config_file if args.config_file is not None else args.pos_config_file
+    if config_path is None:
+        parser.error("the following arguments are required: --config_file (or provide a positional config file)")
+
+    if not os.path.isfile(config_path):
+        raise FileNotFoundError(f"Config file not found: {config_path}")
 ##Hasta aca en el main todo lo que se hace es abrir el archivo de configuracion 
-    with open(args.config_file, "r") as f:
+    with open(config_path, "r") as f:
         config = json.load(f)
     config = config["server"] ## Esta linea es para leer el archivo de configuracion y guardar la parte del servidor en la variable config
+    print(f"Plotting column: {config.get('column')} (change in config.json 'server' -> 'column')")
 #config es una variable que contiene un diccionario con la configuracion del servidor
 
     # predictor = get_predictor(config)
@@ -140,35 +157,150 @@ def main():
     ax2.set_ylabel("Fall Score", color="red")
     ax2.tick_params(axis="y", labelcolor="red")
     ax2.set_ylim(0, 1)
-    plt.show(block=False)  # Non-blocking mode for real-time updates
 
+    # Data containers for plotting
     x_data = []
     y_data = []
+    # sliding window size (show only last N samples)
+    window_size = 50
+    # annotations stored in-memory for redrawing: list of dicts with keys index,value,time,label
+    ann_list = []
+    ann_dir = os.path.join(os.path.dirname(output_dir), "annotations")
+    os.makedirs(ann_dir, exist_ok=True)
+    ann_file = os.path.join(ann_dir, "annotations.csv")
+    # state: whether fall labeling is active (after pressing mark, labels become 1)
+    fall_active = False
+    # state: whether to stop receiving data
+    stop_receiving = False
+
+    # Create a separate small Tkinter window with a button to mark the fall start
+    root = tk.Tk()
+    root.title("Controles - Anotaciones")
+    # Make window small and always on top
+    root.geometry("220x80")
+    try:
+        root.wm_attributes("-topmost", 1)
+    except Exception:
+        pass
+
+    def on_mark_click():
+        nonlocal fall_active
+        if not x_data:
+            print("No hay datos aún para marcar.")
+            return
+        idx = len(x_data) - 1
+        val = y_data[-1]
+        now = datetime.now().isoformat()
+        ann_dir = os.path.join(os.path.dirname(output_dir), "annotations")
+        os.makedirs(ann_dir, exist_ok=True)
+        ann_file = os.path.join(ann_dir, "annotations.csv")
+        write_header = not os.path.isfile(ann_file)
+        try:
+            with open(ann_file, "a", newline="") as f:
+                writer = csv.writer(f)
+                if write_header:
+                    writer.writerow(["timestamp", "index", "value", "label"])
+                # label is 1 when fall_active becomes True
+                label = 1
+                writer.writerow([now, idx, val, label])
+            # set the global state so future annotations are labeled 1
+            fall_active = True
+            # store annotation in-memory for persistent redrawing
+            ann_list.append({"index": idx, "value": val, "time": now, "label": label})
+            # immediate visual update
+            try:
+                ax1.scatter([idx], [val], color="green", s=80, zorder=5)
+                ax1.axvline(idx, color="green", linestyle="--", alpha=0.6)
+                plt.draw()
+            except Exception:
+                pass
+            print(f"Marcado: index={idx}, value={val}, time={now}")
+        except Exception as e:
+            print(f"Error escribiendo anotacion: {e}")
+
+    mark_btn = tk.Button(root, text="Marcar caída", command=on_mark_click)
+    mark_btn.pack(expand=True, fill="both", padx=8, pady=8)
+
+    def on_stop_click():
+        nonlocal stop_receiving
+        # set stop flag and close underlying socket to interrupt receives
+        try:
+            stop_receiving = True
+            data_handler.close_socket()
+            print("Recepción detenida por el usuario.")
+        except Exception as e:
+            print(f"Error al intentar detener la recepción: {e}")
+
+    stop_btn = tk.Button(root, text="Detener recepción", command=on_stop_click)
+    stop_btn.pack(expand=True, fill="both", padx=8, pady=(0,8))
+
+    # allow marking via keyboard 'm' on both the Tk window and the matplotlib figure
+    try:
+        root.bind('<m>', lambda e: on_mark_click())
+        root.bind('<M>', lambda e: on_mark_click())
+    except Exception:
+        pass
+
+    def _on_key(event):
+        try:
+            key = event.key
+        except Exception:
+            key = None
+        if key in ("m", "M"):
+            on_mark_click()
+
+    try:
+        fig.canvas.mpl_connect('key_press_event', _on_key)
+    except Exception:
+        pass
+
+    window_open = True
+    plt.show(block=False)  # Non-blocking mode for real-time updates
     # y_fall_score = []
 
     while True:
-        data = data_handler.receive_udp(12345) ###LE PASA EL PUERTO 12345--.> Este es el puerto por el que mi compu recibe los datos
+        # non-blocking receive so UI stays responsive
+        if stop_receiving:
+            print("Salida del bucle principal: recepción detenida.")
+            break
+        data = data_handler.receive_udp_nonblocking(12345)
         # data = data_handler.simulate_data_reception("./columns/simulated.csv")
         fall_score = 0
         if data is None:
-            break
-        data_buffer.append(float(data[config["column"]]))
-        # if len(data_buffer) >= config["sequence_length"]:
-        #     prediction = predictor.predict(np.array(data_buffer)) ## Acá llamo a la función propia predict, que tiene cada predictor en su código. el predictor lo obtuve previamente con la función get_predictor
-        #     prediction_buffer.append(prediction)
-        # if len(prediction_buffer) >= config["prediction_length"]:
-        #     true_series = list(data_buffer)[-config["prediction_length"] :]
-        #     predicted_series = prediction_buffer[0]
+            # no data this iteration, keep looping
+            # process UI events below
+            pass
+        else:
+            data_buffer.append(float(data[config["column"]]))
+            # if len(data_buffer) >= config["sequence_length"]:
+            #     prediction = predictor.predict(np.array(data_buffer)) ## Acá llamo a la función propia predict, que tiene cada predictor en su código. el predictor lo obtuve previamente con la función get_predictor
+            #     prediction_buffer.append(prediction)
+            # if len(prediction_buffer) >= config["prediction_length"]:
+            #     true_series = list(data_buffer)[-config["prediction_length"] :]
+            #     predicted_series = prediction_buffer[0]
 
-        #     metrics_true, metrics_predicted = calculate_metrics(
-        #         true_series, predicted_series
-        #     )
+            #     metrics_true, metrics_predicted = calculate_metrics(
+            #         true_series, predicted_series
+            #     )
 
-        #     fall_score = determine_fall(metrics_true, metrics_predicted)
-        #     sock.sendto(str(fall_score).encode(), (config["ip"], config["port"])) ##ESTA LÍNEA DE ACÁ ES AL QUE VOY A TENER QUE USAR PARA ENVIAR LA DATA AL ARDUINO DE SI TEINE QUE VIBRAR O NO
+            #     fall_score = determine_fall(metrics_true, metrics_predicted)
+            #     sock.sendto(str(fall_score).encode(), (config["ip"], config["port"])) ##ESTA LÍNEA DE ACÁ ES AL QUE VOY A TENER QUE USAR PARA ENVIAR LA DATA AL ARDUINO DE SI TEINE QUE VIBRAR O NO
 
-        x_data.append(len(x_data))
-        y_data.append(float(data[config["column"]]))
+            x_data.append(len(x_data))
+            y_data.append(float(data[config["column"]]))
+            # if fall_active, auto-annotate this sample as label=1 and store it
+            if fall_active:
+                now_sample = datetime.now().isoformat()
+                try:
+                    write_header_sample = not os.path.isfile(ann_file)
+                    with open(ann_file, "a", newline="") as f:
+                        writer = csv.writer(f)
+                        if write_header_sample:
+                            writer.writerow(["timestamp", "index", "value", "label"])
+                        writer.writerow([now_sample, x_data[-1], y_data[-1], 1])
+                    ann_list.append({"index": x_data[-1], "value": y_data[-1], "time": now_sample, "label": 1})
+                except Exception as e:
+                    print(f"Error auto-anotando sample: {e}")
         #print(y_data)
         #print("\n")
 
@@ -178,7 +310,34 @@ def main():
         # y_fall_score.append(fall_score)
         # ax2.plot(x_data, y_fall_score, label="Fall Score", color="red
 
-        ax1.plot(x_data, y_data, label="Data", color="blue")
+        # draw only the last window_size samples
+        start = max(0, len(x_data) - window_size)
+        tail_x = x_data[start:]
+        tail_y = y_data[start:]
+
+        # clear and redraw axes to avoid overplotting
+        ax1.clear()
+        ax2.clear()
+        ax1.set_xlabel("Índice")
+        ax1.set_ylabel("Data", color="blue")
+        ax1.tick_params(axis="y", labelcolor="blue")
+        ax2.set_ylabel("Fall Score", color="red")
+        ax2.tick_params(axis="y", labelcolor="red")
+        ax2.set_ylim(0, 1)
+
+        if tail_x and tail_y:
+            ax1.plot(tail_x, tail_y, label="Data", color="blue")
+            ax1.set_xlim(max(0, tail_x[0] - 1), tail_x[0] + window_size)
+
+        # redraw annotations that fall within the visible window
+        for ann in ann_list:
+            ai = ann.get("index")
+            if ai is not None and ai >= start and ai <= start + window_size:
+                try:
+                    ax1.scatter([ai], [ann.get("value")], color="green", s=80, zorder=5)
+                    ax1.axvline(ai, color="green", linestyle="--", alpha=0.6)
+                except Exception:
+                    pass
 
         plt.title("Data por iteración")
         plt.tight_layout()
@@ -187,6 +346,13 @@ def main():
         plt.savefig(output_file)
         plt.draw()
         plt.pause(0.01)
+        # process Tk events so the separate controls window stays responsive
+        if 'window_open' in locals() and window_open:
+            try:
+                root.update()
+            except Exception:
+                # window was likely closed; stop trying to update it
+                window_open = False
 
 
 if __name__ == "__main__":

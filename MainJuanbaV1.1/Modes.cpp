@@ -68,9 +68,11 @@ String Modes::getMessage(float pitch, float roll, float yaw, float gyroX, float 
            String(messageIndex);
 }
 
-String Modes::getMessageAndFall(float pitch, float roll, float yaw, float gyroX, float gyroY, float gyroZ, int secayo, int messageIndex) {
-    return String(pitch) + '\t' + String(roll) + '\t' + String(yaw) + '\t' +
-           String(gyroX) + '\t' + String(gyroY) + '\t' + String(gyroZ) + '\t' + String(secayo) + '\t' +
+String Modes::getMessageAndFall(float pitch, float roll, float yaw, float gyroX, float gyroY, float gyroZ,float accz, float accx, float accy, int secayo, int messageIndex) {
+    return String(pitch) + '\t' + String(roll) + '\t' + String(yaw) + '\t' + 
+           String(gyroX) + '\t' + String(gyroY) + '\t' + String(gyroZ) + '\t' +
+             String(accz) + '\t' + String(accx) + '\t' + String(accy) + '\t' + 
+             String(secayo) + '\t' +
            String(messageIndex);
 }
 

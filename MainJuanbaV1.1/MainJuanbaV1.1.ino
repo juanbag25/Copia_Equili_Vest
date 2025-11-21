@@ -7,13 +7,18 @@
 #include "Modes.h"
 #include "LinearModel.h"
 #include "Metrics.h"
+
+
 #include "DetectorDeCaida.h"
+#include "get_features.h"
 #include <Ticker.h>
 
 const int VIBRATION_PIN = D6;
 const int BUTTON_PIN = D5;
 const bool MPU_CONNECTED = true;
 const char MODES_QTY = 4;
+
+
 
 Modes modes;
 ButtonHandler buttonHandler(BUTTON_PIN);
@@ -24,6 +29,7 @@ VibrationController motorHandler;
 
 bool isConnected = false;
 String fallRisk = "0";
+
 int currentMode = 2;  //This is the mode we are interested, this could change if the patient request it
 //float acc_offset = 0;
 
@@ -46,6 +52,9 @@ Ticker miTicker;
 void onTimer() {
   flagLeer = true;
 }
+
+
+//Para 
 
 void setup() {
   Serial.begin(9600);
@@ -73,7 +82,7 @@ void setup() {
   motorHandler.begin(VIBRATION_PIN);
   Serial.println("|>>> Motor initialized.");
 
-  miTicker.attach(1, onTimer);
+  miTicker.attach(0.25, onTimer);
 
 }
 
@@ -92,6 +101,14 @@ float az = mpuHandler.getGyroZ();
 float pitch = mpuHandler.getPitch(); // en grados
 float roll  = mpuHandler.getRoll();
 float yaw = mpuHandler.getYaw();
+
+float accx = mpuHandler.getAccX();
+float accy = mpuHandler.getAccY();
+float accz = mpuHandler.getAccZ();
+
+// Para las features.
+
+float velocidad;
 
 void loop()
 {
@@ -113,24 +130,29 @@ void loop()
       ay = mpuHandler.getGyroY();
       az = mpuHandler.getGyroZ();
 
+      accz = mpuHandler.getAccZ();
+      accx = mpuHandler.getAccX();
+      accy = mpuHandler.getAccY();
+
       pitch = mpuHandler.getPitch(); // en grados
       roll  = mpuHandler.getRoll();
       yaw = mpuHandler.getYaw();
 
     
+      velocidad = get_velocity(accx,accy,accz);
 
-      boolsecayo= detectFall(ax, ay, az, pitch, roll);
+      // boolsecayo= detectFall(ax, ay, az, pitch, roll);
       if (boolsecayo == true ){
         secayo = 1;
       }
-      Serial.println(secayo);
+      //Serial.println(secayo);
       if(secayo == 1 ) {
-        motorHandler.control(100);
+        //motorHandler.control(100);
       }
       
 
       //String msg = modes.getMessage(pitch, roll, yaw, ax, ay, az, messageIndex);
-      String msg = modes.getMessageAndFall(pitch, roll, yaw, ax, ay, az, secayo, messageIndex);
+      String msg = modes.getMessageAndFall(pitch, roll, yaw, ax, ay, az, accz, accx, accy, secayo, messageIndex);
       // Serial.println("MODE 3");
       // Serial.println(msg);
       modes.handleData(isConnected, lastSendTime, msg, fallRisk, messageIndex, motorHandler, udpHandler);

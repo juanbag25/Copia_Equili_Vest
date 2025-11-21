@@ -284,6 +284,6 @@
         "path": "./saved_models_copy/LSTM/model_units128_epochs50_seq800_pred400_dim3/",
         "sequence_length": 800,
         "prediction_length": 400,
-        "column": "roll"
+        "column": "accz"
     }
 }

@@ -47,11 +47,28 @@ class SensorDataHandler:
         self.filename = f"received_data/sensor_data_{timestamp}.csv"
         os.makedirs(os.path.dirname(self.filename), exist_ok=True)
 
-        self.fieldnames = ["pitch", "roll", "yaw", "gyrox", "gyroy", "gyroz"]
+        # Updated to match the incoming message structure from getMessageAndFall:
+        # float pitch, float roll, float yaw, float gyroX, float gyroY, float gyroZ,
+        # float accz, float accx, float accy, int secayo, int messageIndex
+        self.fieldnames = [
+            "pitch",
+            "roll",
+            "yaw",
+            "gyrox",
+            "gyroy",
+            "gyroz",
+            "accz",
+            "accx",
+            "accy",
+            "secayo",
+            "messageIndex",
+        ]
 
         # To simulate the data reception:
         self.csv_file = None
         self.csv_reader = None
+        # UDP socket for non-blocking reception (created on first use)
+        self.sock = None
 
     def save_to_csv(self, data: dict):
         """
@@ -134,6 +151,48 @@ class SensorDataHandler:
         self.save_to_csv(data)
 
         return data
+
+    def receive_udp_nonblocking(self, port, timeout=0.5):
+        """
+        Non-blocking-ish UDP receive: reuses a socket and uses a timeout so the caller can periodically
+        poll for new data and still remain responsive to UI events.
+
+        Returns:
+            dict: data dictionary when a line is received
+            None: if no data was available within the timeout
+        """
+        udp_ip = "0.0.0.0"
+        udp_port = port
+
+        try:
+            if self.sock is None:
+                self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self.sock.bind((udp_ip, udp_port))
+                self.sock.settimeout(timeout)
+
+            try:
+                message, addr = self.sock.recvfrom(1024)
+            except socket.timeout:
+                return None
+
+            line = message.decode()
+            # print(f"Received from {addr}: {line}")
+
+            data = dict(zip(self.fieldnames, line.split("\t")))
+            self.save_to_csv(data)
+
+            return data
+        except Exception as e:
+            print(f"Error in non-blocking receive_udp: {e}")
+            return None
+
+    def close_socket(self):
+        try:
+            if self.sock is not None:
+                self.sock.close()
+                self.sock = None
+        except Exception:
+            pass
 
     def receive_serial(self, com_port):
         """

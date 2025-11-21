@@ -15,6 +15,9 @@ class MPU6050Handler {
     float getGyroX();
     float getGyroY();
     float getGyroZ();
+    float getAccX();
+    float getAccY();
+    float getAccZ();
   
   private:
     MPU6050 mpu;

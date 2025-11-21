@@ -19,8 +19,8 @@ const int N_OFFSET = 200;
 bool detectFall(float ax, float ay, float az, float pitch, float roll) {
     float acc_mag = sqrt(ax * ax + ay * ay + az * az);
     unsigned long now = millis();
-    Serial.println("\n | acc_mag= ");
-    Serial.println(acc_mag);
+    //Serial.println("\n | acc_mag= ");
+    //Serial.println(acc_mag);
 
     if (acc_mag > T_FALL) {
         if (!in_free_fall) {

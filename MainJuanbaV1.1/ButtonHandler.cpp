@@ -12,4 +12,5 @@ bool ButtonHandler::read() {
 
   lastButtonState = currentButtonState;
   return buttonPressed;
+
 }
